@@ -360,7 +360,7 @@ struct AccountScreen: View {
 
     private var rail: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("HOW IT WORKS")
+            Text("SIGNING IN")
                 .font(.system(size: 9, weight: .semibold, design: .monospaced))
                 .tracking(1.4)
                 .foregroundStyle(Ink.text3)

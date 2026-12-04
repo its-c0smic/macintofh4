@@ -12,12 +12,15 @@ struct DiagnosticsScreen: View {
 
     private var headline: String {
         if failures > 0 {
-            return String(failures) + (failures == 1 ? " check needs attention" : " checks need attention")
+            return "\(failures) check\(failures == 1 ? "" : "s") failed"
         }
         if warnings > 0 {
-            return String(warnings) + (warnings == 1 ? " item worth checking" : " items worth checking")
+            return "\(warnings) warning\(warnings == 1 ? "" : "s")"
         }
-        return "Everything checks out"
+        if model.checks.isEmpty {
+            return "No checks have run"
+        }
+        return "All \(model.checks.count) checks passed"
     }
 
     var body: some View {
@@ -171,19 +174,19 @@ struct DiagnosticsScreen: View {
     private var rail: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("AT A GLANCE")
+                Text("RESULTS")
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .tracking(1.4)
                     .foregroundStyle(Ink.text3)
                     .padding(.bottom, 4)
 
-                stat(String(format: "%02d", model.checks.count), "CHECKS", color: Ink.text)
+                stat(String(model.checks.count), "CHECKS", color: Ink.text)
                 Rule()
-                stat(String(format: "%02d", passing), "PASSING", color: Ink.text)
+                stat(String(passing), "PASSING", color: Ink.text)
                 Rule()
-                stat(String(format: "%02d", warnings), "WARNINGS", color: warnings > 0 ? Ink.amber : Ink.text3)
+                stat(String(warnings), "WARNINGS", color: warnings > 0 ? Ink.amber : Ink.text3)
                 Rule()
-                stat(String(format: "%02d", failures), "FAILING", color: failures > 0 ? Ink.red : Ink.text3)
+                stat(String(failures), "FAILING", color: failures > 0 ? Ink.red : Ink.text3)
             }
 
             VStack(alignment: .leading, spacing: 12) {

@@ -246,15 +246,15 @@ struct PatchesScreen: View {
 
     private var rail: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("AT A GLANCE")
+            Text("INSTALL")
                 .font(.system(size: 9, weight: .semibold, design: .monospaced))
                 .tracking(1.4)
                 .foregroundStyle(Ink.text3)
                 .padding(.bottom, 4)
 
-            stat(String(format: "%02d / %02d", patchedCount, total), "FILES PATCHED")
+            stat(String(patchedCount) + " / " + String(total), "FILES PATCHED")
             Rule()
-            stat(model.activeEngine?.version ?? "—", "CROSSOVER ENGINE")
+            stat(model.activeEngine?.name ?? "—", "ENGINE")
             Rule()
             stat(model.selectedBottle?.name ?? "—", "BOTTLE")
 
