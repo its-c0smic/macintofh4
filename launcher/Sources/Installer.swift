@@ -209,7 +209,7 @@ struct WineEngine {
 }
 
 struct Installer {
-    static let version = "2.1.1"
+    static let version = "2.1.2"
     static let managedEnvironmentKeys = [
         "CX_GRAPHICS_BACKEND", "HB_D3D12_REAL",
         "HB_TSSHIM_EXPLICIT_INPUT_OFFSETS", "HB_TSSHIM_FIX_WORLD_ENTRY",

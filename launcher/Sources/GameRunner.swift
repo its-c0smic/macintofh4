@@ -5,7 +5,6 @@ final class GameRunner: ObservableObject {
     enum Stage: Equatable {
         case idle
         case steam
-        case waiting(Int)
         case launching
         case running
         case stopped
@@ -13,7 +12,7 @@ final class GameRunner: ObservableObject {
 
         var isBusy: Bool {
             switch self {
-            case .steam, .waiting, .launching, .running: return true
+            case .steam, .launching, .running: return true
             default: return false
             }
         }
@@ -22,7 +21,6 @@ final class GameRunner: ObservableObject {
             switch self {
             case .idle: return "Idle"
             case .steam: return "Starting Steam"
-            case .waiting(let s): return "Starting the game in " + String(s) + "s"
             case .launching: return "Launching Forza Horizon 4"
             case .running: return "Game is running"
             case .stopped: return "Stopped"
@@ -38,7 +36,6 @@ final class GameRunner: ObservableObject {
 
     private var steam: Process?
     private var game: Process?
-    private var timer: DispatchSourceTimer?
     private var generation = 0
 
     // Kept so Steam can be asked to exit on its own terms.
@@ -97,7 +94,7 @@ final class GameRunner: ObservableObject {
 
     // MARK: - Launch
 
-    func play(bottle: Bottle, engine: WineEngine, env: [String: String], delay: Double) {
+    func play(bottle: Bottle, engine: WineEngine, env: [String: String]) {
         guard !isBusy else {
             log?("launch ignored: an operation is already running")
             return
@@ -176,30 +173,11 @@ final class GameRunner: ObservableObject {
             log?("Steam is not installed in this bottle; starting the game directly")
         }
 
-        let seconds = max(0, Int(delay.rounded()))
-        stage = .waiting(seconds)
-        log?("game starts in " + String(seconds) + "s")
-
-        let source = DispatchSource.makeTimerSource(queue: .main)
-        var remaining = seconds
-        source.schedule(deadline: .now() + 1, repeating: 1)
-        source.setEventHandler { [weak self] in
-            guard let self, self.generation == token else { return }
-            remaining -= 1
-            if remaining > 0 {
-                self.stage = .waiting(remaining)
-            } else {
-                source.cancel()
-                self.timer = nil
-                self.launchGame(wine: wine,
-                                gamePath: gamePath,
-                                workingDirectory: gameURL.deletingLastPathComponent(),
-                                environment: runEnv,
-                                token: token)
-            }
-        }
-        timer = source
-        source.resume()
+        launchGame(wine: wine,
+                   gamePath: gamePath,
+                   workingDirectory: gameURL.deletingLastPathComponent(),
+                   environment: runEnv,
+                   token: token)
     }
 
     private func launchGame(wine: URL,
@@ -261,8 +239,6 @@ final class GameRunner: ObservableObject {
 
     func stop() {
         generation += 1
-        timer?.cancel()
-        timer = nil
         game?.terminate()
         requestSteamShutdown()
         game = nil
@@ -279,8 +255,6 @@ final class GameRunner: ObservableObject {
     /// write its login state; the game process is stopped directly.
     func shutdownForExit() {
         generation += 1
-        timer?.cancel()
-        timer = nil
         game?.terminate()
         game = nil
         requestSteamShutdown()

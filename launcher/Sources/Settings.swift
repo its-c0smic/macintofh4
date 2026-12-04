@@ -16,7 +16,6 @@ final class Settings: ObservableObject {
     }
 
     @Published var backend: Backend { didSet { save() } }
-    @Published var launchDelay: Double { didSet { save() } }
     @Published var fixStride: Bool { didSet { save() } }
     @Published var fixWorldEntry: Bool { didSet { save() } }
     @Published var fixHeap: Bool { didSet { save() } }
@@ -28,8 +27,6 @@ final class Settings: ObservableObject {
     init() {
         let storedBackend = defaults.string(forKey: "backend").flatMap(Backend.init(rawValue:)) ?? .d3dmetal
         backend = storedBackend
-        let delay = defaults.double(forKey: "launchDelay")
-        launchDelay = delay == 0 ? 20 : delay
         fixStride = defaults.object(forKey: "fixStride") as? Bool ?? true
         fixWorldEntry = defaults.object(forKey: "fixWorldEntry") as? Bool ?? true
         fixHeap = defaults.object(forKey: "fixHeap") as? Bool ?? true
@@ -50,7 +47,6 @@ final class Settings: ObservableObject {
 
     func reset() {
         backend = .d3dmetal
-        launchDelay = 20
         fixStride = true
         fixWorldEntry = true
         fixHeap = true
@@ -60,7 +56,6 @@ final class Settings: ObservableObject {
 
     private func save() {
         defaults.set(backend.rawValue, forKey: "backend")
-        defaults.set(launchDelay, forKey: "launchDelay")
         defaults.set(fixStride, forKey: "fixStride")
         defaults.set(fixWorldEntry, forKey: "fixWorldEntry")
         defaults.set(fixHeap, forKey: "fixHeap")

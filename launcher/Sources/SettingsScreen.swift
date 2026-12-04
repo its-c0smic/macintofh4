@@ -32,7 +32,7 @@ struct SettingsScreen: View {
 
             footer
         }
-        .frame(width: 580, height: 500)
+        .frame(width: 580, height: tab == .general ? 300 : 500)
         .background(Ink.base)
         .preferredColorScheme(.dark)
         .tint(Ink.accent)
@@ -299,29 +299,6 @@ private struct GeneralSettings: View {
                         .presentationBackground(Ink.raised)
                     }
                 }
-            }
-
-            SectionBox("LAUNCH",
-                       note: "How long to wait after Steam starts before the game opens. Twenty seconds is a safe default.") {
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Delay before the game")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Ink.text)
-                        Text("Steam needs a moment to finish signing in.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Ink.text3)
-                    }
-                    Spacer(minLength: 12)
-                    Text(String(Int(settings.launchDelay)) + " s")
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(Ink.text2)
-                        .monospacedDigit()
-                    Slider(value: $settings.launchDelay, in: 0...60, step: 5)
-                        .frame(width: 150)
-                        .tint(Ink.accent)
-                }
-                .padding(.vertical, 11)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

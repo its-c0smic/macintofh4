@@ -242,7 +242,7 @@ final class AppModel: ObservableObject {
 
     func play() {
         guard ready, let activeEngine, let bottle = selectedBottle else { return }
-        runner.play(bottle: bottle, engine: activeEngine, env: settings.environment, delay: settings.launchDelay)
+        runner.play(bottle: bottle, engine: activeEngine, env: settings.environment)
     }
 
     func stop() { runner.stop() }

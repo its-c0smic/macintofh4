@@ -71,8 +71,7 @@ is licensed to CodeWeavers and is not included in published releases.
    launcher reads your public game list, or uses a Steam Web API key if your profile is private.
 
 When all four steps are green, press **Play**. Steam opens in the bottle (sign in there the first
-time) and the game is asked to launch after the configured delay (20 seconds by default,
-adjustable in Setup).
+time) and the game launches as soon as Steam is up.
 
 ## What gets patched
 
