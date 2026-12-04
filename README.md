@@ -26,13 +26,13 @@ GPTK 4 (D3DMetal).
 
 | | |
 |---|---|
-| <img src="docs/images/home.png" alt="Home screen"> | <img src="docs/images/patches.png" alt="Patches screen"> |
+| <img src="docs/images/play.jpg" alt="Play screen"> | <img src="docs/images/patches.png" alt="Patches screen"> |
 | <img src="docs/images/diagnostics.png" alt="Diagnostics screen"> | <img src="docs/images/account.png" alt="Account screen"> |
-| <img src="docs/images/setup.png" alt="Setup sheet"> | |
+| <img src="docs/images/settings.png" alt="Settings window"> | |
 
 Captured on an M4 with the CrossOver 26.3 engine and the game on an external drive. Steam is
-signed out here, so Home offers sign-in instead of Play; once signed in, that button starts the
-game.
+signed out here, so Account shows the sign-in path while Play starts Steam and the game either
+way.
 
 ## Requirements
 

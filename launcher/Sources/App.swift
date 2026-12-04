@@ -20,9 +20,8 @@ final class AppModel: ObservableObject {
     @Published var installReport: InstallReport?
     @Published var restoreReport: RestoreReport?
     @Published var checks: [Check] = []
-    @Published var optionsShown = false
     @Published var confirmRestore = false
-    @Published var requestedTab: Tab? = nil
+    @Published var route: Route? = nil
     @Published var engine: WineEngine?
 
     let log = LogStore()
@@ -61,11 +60,11 @@ final class AppModel: ObservableObject {
     var ready: Bool { installed && !providerMissing }
 
     var systemStatus: (text: String, state: Check.State) {
-        if engine == nil { return ("Install an engine", .fail) }
+        if engine == nil { return ("No engine", .fail) }
         if selectedBottle == nil { return ("Choose a bottle", .warn) }
         if !installed { return ("Patches needed", .warn) }
         if providerMissing { return ("Graphics setup", .warn) }
-        return ("Ready to play", .ok)
+        return ("Ready", .ok)
     }
 
     var systemDetail: String {
@@ -251,7 +250,7 @@ final class AppModel: ObservableObject {
     func copyReport() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(Diagnostics.report(checks), forType: .string)
-        log.log("compatibility report copied")
+        log.log("diagnostics report copied")
     }
 
     func openBottleFolder() {
@@ -287,45 +286,10 @@ final class AppModel: ObservableObject {
     }
 }
 
-// MARK: - Navigation
-
-enum Tab: String, CaseIterable, Identifiable {
-    case home, account, patches, diagnostics
-
-    var id: String { rawValue }
-
-    var icon: String {
-        switch self {
-        case .home: return "flag.checkered"
-        case .account: return "person.crop.circle"
-        case .patches: return "square.stack.3d.up"
-        case .diagnostics: return "stethoscope"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .home: return "Home"
-        case .account: return "Account"
-        case .patches: return "Patches"
-        case .diagnostics: return "Diagnostics"
-        }
-    }
-
-    var kicker: String {
-        switch self {
-        case .home: return "Forza Horizon 4 on macOS"
-        case .account: return "Steam sign-in"
-        case .patches: return "Compatibility files"
-        case .diagnostics: return "System check"
-        }
-    }
-}
-
-// MARK: - Shell
+// MARK: - Brand mark
 
 struct LogoMark: View {
-    var size: CGFloat = 30
+    var size: CGFloat = 26
 
     /// The app icon, so the sidebar and the Dock carry the same mark.
     private var icon: NSImage? {
@@ -340,233 +304,32 @@ struct LogoMark: View {
                     .interpolation(.high)
             } else {
                 RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                    .fill(Theme.accent)
+                    .fill(Ink.horizon)
                     .overlay {
                         Text("4")
                             .font(.system(size: size * 0.52, weight: .black, design: .rounded))
                             .italic()
-                            .foregroundStyle(Theme.bg)
+                            .foregroundStyle(Ink.base)
                     }
             }
         }
         .frame(width: size, height: size)
+        .accessibilityLabel("MacintoFH4")
     }
 }
 
-struct NavRow: View {
-    let tab: Tab
-    let selected: Bool
-    let action: () -> Void
-    @Local private var hover = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 11) {
-                Image(systemName: tab.icon)
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 17)
-                    .foregroundStyle(selected ? Theme.text : (hover ? Theme.secondary : Theme.faint))
-                Text(tab.title)
-                    .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? Theme.text : (hover ? Theme.text.opacity(0.85) : Theme.secondary))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 11)
-            .frame(height: 36)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(selected ? Color.white.opacity(0.065) : (hover ? Color.white.opacity(0.03) : .clear))
-            )
-            .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(selected ? Theme.purple : .clear)
-                    .frame(width: 3, height: 16)
-                    .offset(x: -1)
-            }
-        }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-    }
-}
-
-struct Sidebar: View {
-    @EnvironmentObject var model: AppModel
-    @Binding var tab: Tab
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                LogoMark()
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("MACINTOFH4")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .tracking(1.1)
-                        .foregroundStyle(Theme.text)
-                    Text("FH4 launcher for macOS")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(Theme.faint)
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 22)
-            .padding(.bottom, 26)
-
-            SectionLabel(text: "Launcher")
-                .padding(.horizontal, 18)
-                .padding(.bottom, 8)
-
-            VStack(spacing: 3) {
-                ForEach(Tab.allCases) { item in
-                    NavRow(tab: item, selected: tab == item) {
-                        withAnimation(.easeOut(duration: 0.16)) { tab = item }
-                    }
-                }
-            }
-            .padding(.horizontal, 9)
-
-            Spacer(minLength: 16)
-
-            VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(text: "System")
-                Button {
-                    withAnimation(.easeOut(duration: 0.16)) { tab = .diagnostics }
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            StateDot(state: model.systemStatus.state)
-                            Text(model.systemStatus.text)
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(Theme.secondary)
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 8, weight: .semibold))
-                                .foregroundStyle(Theme.faint)
-                        }
-                        Text(model.systemDetail)
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(Theme.faint)
-                            .lineLimit(1)
-                            .padding(.leading, 15)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Hairline()
-
-                Button {
-                    model.optionsShown = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 11, weight: .medium))
-                        Text("Setup")
-                            .font(.system(size: 11.5, weight: .medium))
-                        Spacer(minLength: 0)
-                        Text(Installer.version)
-                            .font(.system(size: 9, weight: .medium, design: .monospaced))
-                            .foregroundStyle(Theme.faint)
-                    }
-                    .foregroundStyle(Theme.secondary)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 20)
-        }
-        .frame(width: 232)
-        .frame(maxHeight: .infinity)
-        .background(Theme.sidebar.opacity(0.94))
-        .overlay(alignment: .trailing) {
-            Rectangle().fill(Theme.hairline).frame(width: 1)
-        }
-    }
-}
-
-struct ContentView: View {
-    @EnvironmentObject var model: AppModel
-    @Local private var tab: Tab = .home
-    @Local private var booting = true
-
-    var body: some View {
-        ZStack {
-            AppBackground()
-
-            HStack(spacing: 0) {
-                Sidebar(tab: $tab)
-                Group {
-                    switch tab {
-                    case .home: HomeView(tab: $tab)
-                    case .account: AccountView()
-                    case .patches: PatchesView()
-                    case .diagnostics: DiagnosticsView()
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-
-            if booting {
-                SplashView()
-                    .transition(.opacity)
-                    .zIndex(2)
-            }
-
-            if model.runner.stage != .idle {
-                LaunchOverlay()
-                    .zIndex(3)
-            }
-        }
-        .frame(width: 1120, height: 760)
-        .background(Theme.bg)
-        .tint(Theme.purple)
-        .preferredColorScheme(.dark)
-        .sheet(isPresented: $model.optionsShown) {
-            OptionsView(settings: model.settings, model: model)
-        }
-        .sheet(isPresented: $model.confirmRestore) {
-            RestoreSheet()
-                .environmentObject(model)
-        }
-        .onChange(of: model.requestedTab) { _, newValue in
-            guard let newValue else { return }
-            withAnimation(.easeOut(duration: 0.16)) { tab = newValue }
-            model.requestedTab = nil
-        }
-        .onAppear {
-            model.refresh()
-            if let index = CommandLine.arguments.firstIndex(of: "--tab"),
-               index + 1 < CommandLine.arguments.count,
-               let requested = Tab(rawValue: CommandLine.arguments[index + 1]) {
-                tab = requested
-            }
-            if CommandLine.arguments.contains("--options") {
-                model.optionsShown = true
-            }
-            if CommandLine.arguments.contains("--confirm-restore") {
-                model.confirmRestore = true
-            }
-            if CommandLine.arguments.contains("--no-splash") {
-                booting = false
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                    withAnimation(.easeInOut(duration: 0.45)) { booting = false }
-                }
-            }
-        }
-    }
-}
+// MARK: - App
 
 @main
 struct MacintoFH4App: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
-        WindowGroup {
-            ContentView().environmentObject(model)
+        Window("MacintoFH4", id: "main") {
+            RootView().environmentObject(model)
         }
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
+        .defaultSize(width: 1180, height: 780)
+        .windowResizability(.automatic)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Game") {
@@ -576,7 +339,30 @@ struct MacintoFH4App: App {
                 Button("Stop") { model.stop() }
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!model.runner.isBusy)
+                Divider()
+                Button("Install Patches") { model.installPatches() }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
+                    .disabled(model.busy || model.selectedBottle == nil || model.installed)
+                Button("Restore Originals…") { model.confirmRestore = true }
+                    .disabled(model.busy || !model.hasBackups)
             }
+            CommandMenu("Go") {
+                ForEach(Route.allCases) { route in
+                    Button(route.title) { model.route = route }
+                        .keyboardShortcut(route.shortcut, modifiers: .command)
+                }
+            }
+            CommandGroup(replacing: .help) {
+                Button("MacintoFH4 Help") {
+                    if let url = URL(string: "https://github.com/its-c0smic/macintofh4#readme") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+        }
+
+        SwiftUI.Settings {
+            SettingsScreen().environmentObject(model)
         }
     }
 }
