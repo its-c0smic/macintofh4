@@ -35,13 +35,9 @@ enum Theme {
     static let micro = Font.system(size: 10, weight: .semibold)
     static let mono = Font.system(size: 11, weight: .regular, design: .monospaced)
 
-    static var brandGradient: LinearGradient {
-        LinearGradient(colors: [purple, cyan], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-
-    static var driveGradient: LinearGradient {
-        LinearGradient(colors: [orange, gold], startPoint: .leading, endPoint: .trailing)
-    }
+    /// Flat accent used for progress and other filled marks, so the same
+    /// single hue reads the same way everywhere.
+    static let accent = purple
 }
 
 // MARK: - Layout primitives
@@ -54,10 +50,9 @@ struct SectionLabel: View {
     let text: String
 
     var body: some View {
-        Text(text.uppercased())
-            .font(Theme.micro)
-            .tracking(1.4)
-            .foregroundStyle(Theme.faint)
+        Text(text)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.secondary)
     }
 }
 
@@ -95,7 +90,6 @@ struct StateDot: View {
         Circle()
             .fill(color)
             .frame(width: size, height: size)
-            .shadow(color: color.opacity(0.7), radius: 4)
     }
 }
 
@@ -141,11 +135,11 @@ struct DriveButtonStyle: ButtonStyle {
                 .foregroundStyle(Theme.bg)
                 .padding(.horizontal, compact ? 14 : 20)
                 .frame(height: height)
-                .background(Theme.driveGradient, in: RoundedRectangle(cornerRadius: compact ? 9 : 11, style: .continuous))
+                .background(Theme.orange, in: RoundedRectangle(cornerRadius: compact ? 9 : 11, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: compact ? 9 : 11, style: .continuous)
-                         .strokeBorder(Color.white.opacity(hover ? 0.35 : 0.12), lineWidth: 1))
-                .shadow(color: Theme.orange.opacity(configuration.isPressed ? 0.1 : (hover ? 0.4 : 0.24)),
-                        radius: hover ? 20 : 14, y: 6)
+                         .strokeBorder(Color.black.opacity(hover ? 0.45 : 0.15), lineWidth: 1))
+                .shadow(color: Color.black.opacity(configuration.isPressed ? 0.06 : (hover ? 0.24 : 0.14)),
+                        radius: hover ? 16 : 10, y: 4)
                 .scaleEffect(configuration.isPressed ? 0.985 : (hover ? 1.012 : 1))
                 .brightness(hover ? 0.04 : 0)
                 .opacity(isEnabled ? (configuration.isPressed ? 0.9 : 1) : 0.45)
@@ -261,39 +255,11 @@ struct TextFieldBox: View {
 struct AppBackground: View {
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(hex: 0x0C0F18), Theme.bg, Color(hex: 0x0B0E16)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            Theme.bg
 
-            RadialGradient(colors: [Theme.purple.opacity(0.22), .clear],
+            RadialGradient(colors: [Theme.purple.opacity(0.10), .clear],
                            center: UnitPoint(x: 0.92, y: -0.08),
-                           startRadius: 0, endRadius: 640)
-
-            RadialGradient(colors: [Theme.cyan.opacity(0.08), .clear],
-                           center: UnitPoint(x: 0.05, y: 1.05),
-                           startRadius: 0, endRadius: 520)
-
-            Canvas { context, size in
-                // Sparse asphalt speckle, deterministic so it never flickers.
-                var seed: UInt64 = 0x9E3779B97F4A7C15
-                for _ in 0..<170 {
-                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                    let x = CGFloat((seed >> 33) % 10_000) / 10_000 * size.width
-                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                    let y = CGFloat((seed >> 33) % 10_000) / 10_000 * size.height
-                    let radius = CGFloat(seed % 3) * 0.4 + 0.3
-                    context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: radius, height: radius)),
-                                 with: .color(.white.opacity(0.05)))
-                }
-
-                // Two long, very quiet track lines.
-                for offset in [-140.0, 220.0] as [CGFloat] {
-                    var path = Path()
-                    path.move(to: CGPoint(x: 0, y: size.height * 0.25 + offset))
-                    path.addLine(to: CGPoint(x: size.width, y: size.height * 0.05 + offset))
-                    context.stroke(path, with: .color(Theme.purple.opacity(0.05)), lineWidth: 1)
-                }
-            }
-            .allowsHitTesting(false)
+                           startRadius: 0, endRadius: 620)
         }
         .ignoresSafeArea()
     }

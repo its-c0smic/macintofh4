@@ -39,7 +39,7 @@ enum Diagnostics {
         if let engine {
             checks.append(Check(name: engine.kind.label, detail: engine.name + " at " + engine.root.path, state: .ok))
         } else {
-            checks.append(Check(name: "Wine engine", detail: "No CrossOver engine found", state: .fail))
+            checks.append(Check(name: "Wine engine", detail: "No CrossOver 26.3 engine found", state: .fail))
         }
 
         guard let bottle else {
@@ -53,7 +53,7 @@ enum Diagnostics {
             checks.append(Check(name: "D3DMetal provider", detail: "apd12.dll present in the bottle", state: .ok))
         } else {
             checks.append(Check(name: "D3DMetal provider",
-                                detail: "apd12.dll missing - install the GPTK 4 provider in this bottle",
+                                detail: "apd12.dll missing - run the game once through CrossOver first",
                                 state: .fail))
         }
 

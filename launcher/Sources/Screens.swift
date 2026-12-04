@@ -76,6 +76,8 @@ struct HomeView: View {
                     ReadinessStrip()
                     if !model.ready {
                         FirstRun(tab: $tab)
+                    } else {
+                        LaunchSummary()
                     }
                     ActivityPanel(log: model.log, model: model)
                 }
@@ -103,6 +105,49 @@ struct HeroChip: View {
     }
 }
 
+/// Shown once the bottle is patched and the provider is present: what the
+/// launcher does when Play is pressed, so the screen is not a void.
+private struct LaunchSummary: View {
+    @EnvironmentObject var model: AppModel
+
+    private var steps: [(String, String)] {
+        var rows: [(String, String)] = []
+        rows.append(("Steam", "Opens Steam inside " + (model.selectedBottle?.name ?? "the bottle") + "."))
+        rows.append(("Wait", String(Int(model.settings.launchDelay)) + " seconds for Steam to settle."))
+        rows.append(("Game", "Starts Forza Horizon 4 from the bottle."))
+        if !model.auth.signedIn {
+            rows.append(("Ownership", "Steam checks the account when the game starts."))
+        }
+        return rows
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel(text: "When you press Play")
+            VStack(spacing: 0) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .top, spacing: 12) {
+                        Text(step.0)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .frame(width: 74, alignment: .leading)
+                        Text(step.1)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 9)
+                    if index < steps.count - 1 { Hairline() }
+                }
+            }
+            .padding(.horizontal, 16)
+            .background(Theme.surface.opacity(0.42), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+        }
+    }
+}
+
 struct HeroCard: View {
     @EnvironmentObject var model: AppModel
     @Binding var tab: Tab
@@ -117,8 +162,16 @@ struct HeroCard: View {
         if !model.installed { return String(patched) + " of 4 compatibility files installed" }
         if model.providerMissing { return "D3DMetal provider (apd12.dll) is missing from this bottle" }
         if !model.auth.signedIn { return "Patches are in place. Sign in with Steam before launch." }
-        if model.auth.ownsGame == false { return "This Steam account does not own Forza Horizon 4" }
-        if model.auth.ownsGame == nil { return "Steam is connected; ownership is not confirmed yet" }
+        switch model.auth.ownership {
+        case .owned:
+            break
+        case .notListed:
+            return "Signed in. Steam did not list Forza Horizon 4 in this account and checks it at launch."
+        case .privateProfile:
+            return "Signed in. Your Steam game list is private, so Steam checks ownership at launch."
+        case .unavailable:
+            return "Signed in. Steam checks ownership when the game starts."
+        }
         return "Patched, verified and ready on " + (model.selectedBottle?.name ?? "this bottle")
     }
 
@@ -138,7 +191,7 @@ struct HeroCard: View {
         if model.providerMissing {
             return ("Check graphics", true, { tab = .diagnostics })
         }
-        if !model.auth.signedIn || model.auth.ownsGame != true {
+        if !model.auth.signedIn {
             return ("Sign in to Steam", true, { tab = .account })
         }
         return ("Play", true, { model.play() })
@@ -196,10 +249,10 @@ struct HeroCard: View {
                     .opacity(cta.enabled ? 1 : 0.5)
                     .keyboardShortcut(.return, modifiers: .command)
 
-                    if model.ready {
+                    if cta.title == "Play" && model.ready {
                         Text("⌘↩ to play")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(Theme.text.opacity(0.5))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Theme.text.opacity(0.6))
                     }
                 }
             }
@@ -236,7 +289,7 @@ struct ProgressBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.10))
                 Capsule()
-                    .fill(Theme.brandGradient)
+                    .fill(Theme.accent)
                     .frame(width: max(6, geo.size.width * CGFloat(min(max(value, 0), 1))))
                     .animation(.easeOut(duration: 0.3), value: value)
             }
@@ -265,8 +318,8 @@ struct ReadinessStrip: View {
                  state: (model.providerMissing || model.engine == nil) ? .warn : .ok)
             separator
             cell(label: "Steam",
-                 value: model.auth.signedIn ? (model.auth.ownsGame == true ? "Owned" : "Unverified") : "Signed out",
-                 state: model.auth.ownsGame == true ? .ok : (model.auth.signedIn ? .warn : .warn))
+                 value: steamValue,
+                 state: steamState)
         }
         .padding(.vertical, 14)
         .overlay(alignment: .top) { Hairline() }
@@ -275,6 +328,21 @@ struct ReadinessStrip: View {
 
     private var separator: some View {
         Rectangle().fill(Theme.hairline).frame(width: 1, height: 30)
+    }
+
+    private var steamValue: String {
+        guard model.auth.signedIn else { return "Signed out" }
+        switch model.auth.ownership {
+        case .owned: return "Owned"
+        case .notListed: return "Not listed"
+        case .privateProfile: return "Private list"
+        case .unavailable: return "Checked at launch"
+        }
+    }
+
+    private var steamState: Check.State {
+        guard model.auth.signedIn else { return .warn }
+        return model.auth.ownership == .owned ? .ok : .warn
     }
 
     private func cell(label: String, value: String, state: Check.State) -> some View {
@@ -300,7 +368,7 @@ struct FirstRun: View {
     private var steps: [(String, String, Bool, String?, (() -> Void)?)] {
         [
             ("Engine",
-             model.engine == nil ? "No CrossOver or Highball engine found. Install CrossOver 26.3, then reopen this launcher." : (model.engine?.name ?? "Engine") + " is available.",
+             model.engine == nil ? "No Wine engine found. Install CrossOver 26.3, then reopen this launcher." : (model.engine?.name ?? "Engine") + " is available.",
              model.engine != nil,
              model.engine == nil ? "Download" : nil,
              model.engine == nil ? { NSWorkspace.shared.open(URL(string: "https://www.codeweavers.com/crossover")!) } : nil),
@@ -315,14 +383,30 @@ struct FirstRun: View {
              model.installed ? nil : "Install",
              model.installed ? nil : { model.installPatches() }),
             ("Steam sign-in",
-             model.auth.ownsGame == true ? "Forza Horizon 4 is in this account." : "Sign in so the launcher can confirm you own the game.",
-             model.auth.ownsGame == true,
-             model.auth.ownsGame == true ? nil : "Open account",
-             model.auth.ownsGame == true ? nil : { tab = .account })
+             steamStepDetail,
+             model.auth.signedIn,
+             model.auth.signedIn ? nil : "Open account",
+             model.auth.signedIn ? nil : { tab = .account })
         ]
     }
 
     private var done: Int { steps.filter { $0.2 }.count }
+
+    private var steamStepDetail: String {
+        guard model.auth.signedIn else {
+            return "Sign in so the launcher can confirm you own the game."
+        }
+        switch model.auth.ownership {
+        case .owned:
+            return "Forza Horizon 4 is in this account."
+        case .notListed:
+            return "Signed in. Steam did not list the game here and checks it when the game starts."
+        case .privateProfile:
+            return "Signed in. Your game list is private, so Steam checks ownership at launch."
+        case .unavailable:
+            return "Signed in. Steam checks ownership when the game starts."
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -455,14 +539,51 @@ struct AccountView: View {
             }))
 
             ScrollView(showsIndicators: false) {
-                HStack(alignment: .top, spacing: 22) {
-                    SignInColumn()
-                    OwnershipColumn()
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack(alignment: .top, spacing: 22) {
+                        SignInColumn()
+                        OwnershipColumn()
+                    }
+                    DataHandlingRow()
                 }
                 .padding(.horizontal, 30)
                 .padding(.bottom, 26)
             }
         }
+    }
+}
+
+/// What the launcher sends and stores, stated plainly so the empty
+/// lower half of the Account screen carries facts instead of space.
+private struct DataHandlingRow: View {
+    private let facts: [(String, String)] = [
+        ("Steam password", "Never requested. Sign-in happens on Steam's own page in your browser."),
+        ("API key", "Kept in memory for this session. Never written to disk or to the log."),
+        ("Game list", "Read once to confirm app 1293830, then discarded."),
+        ("Network calls", "Steam sign-in and the ownership check. Nothing else.")
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel(text: "Your data")
+            HStack(alignment: .top, spacing: 26) {
+                ForEach(facts, id: \.0) { fact in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(fact.0)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text(fact.1)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(18)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
     }
 }
 
@@ -565,7 +686,7 @@ private struct SignInColumn: View {
                 SectionLabel(text: "How it works")
                 flowRow("1", "Your browser opens Steam's own sign-in page.")
                 flowRow("2", "Steam redirects to a one-shot localhost listener.")
-                flowRow("3", "The launcher checks the signed response and reads your public game list, or the Web API when your profile is private.")
+                flowRow("3", "The launcher verifies Steam's reply and reads your public game list, or uses the Web API when your profile is private.")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -600,15 +721,23 @@ private struct OwnershipColumn: View {
     private var owns: Bool? { model.auth.ownsGame }
 
     private var statusLabel: String {
-        if owns == true { return "Forza Horizon 4 owned" }
-        if owns == false { return "Not in this library" }
-        return model.auth.signedIn ? "Not checked yet" : "Sign-in required"
+        guard model.auth.signedIn else { return "Sign-in required" }
+        switch model.auth.ownership {
+        case .owned: return "Forza Horizon 4 owned"
+        case .notListed: return "Not in this account's game list"
+        case .privateProfile: return "Game list is private"
+        case .unavailable: return "Steam checks ownership at launch"
+        }
     }
 
     private var statusColor: Color {
-        if owns == true { return Theme.green }
-        if owns == false { return Theme.red }
-        return Theme.faint
+        guard model.auth.signedIn else { return Theme.faint }
+        switch model.auth.ownership {
+        case .owned: return Theme.green
+        case .notListed: return Theme.gold
+        case .privateProfile: return Theme.gold
+        case .unavailable: return Theme.faint
+        }
     }
 
     var body: some View {
@@ -640,7 +769,8 @@ private struct OwnershipColumn: View {
                 Circle().fill(statusColor).frame(width: 6, height: 6)
                 Text(statusLabel)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(owns == true ? Theme.text : Theme.secondary)
+                    .foregroundStyle(model.auth.ownership == .owned ? Theme.text : Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if !model.auth.hint.isEmpty {
@@ -1115,8 +1245,8 @@ struct OptionsView: View {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? Installer.version
     }
 
-    /// CrossOver keeps launch environment in cxbottle.conf. Highball has no
-    /// such file and receives the variables from the launcher instead.
+    /// CrossOver records the launch environment in cxbottle.conf. Other
+    /// engines have no such file and take the variables from the launcher.
     private var supportsEnvFile: Bool {
         guard let bottle = model.selectedBottle else { return false }
         return FileManager.default.fileExists(atPath: bottle.url.appendingPathComponent("cxbottle.conf").path)
@@ -1178,7 +1308,7 @@ struct OptionsView: View {
                                 Text(model.activeEngine?.name ?? "Not found")
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(Theme.text)
-                                Text(model.activeEngine?.root.path ?? "Install CrossOver or Highball.")
+                                Text(model.activeEngine?.root.path ?? "Install CrossOver 26.3.")
                                     .font(.system(size: 9.5, design: .monospaced))
                                     .foregroundStyle(Theme.faint)
                                     .lineLimit(1)
@@ -1421,7 +1551,7 @@ struct SplashView: View {
 
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.08)).frame(width: 150, height: 2)
-                    Capsule().fill(Theme.brandGradient).frame(width: revealed ? 150 : 0, height: 2)
+                    Capsule().fill(Theme.accent).frame(width: revealed ? 150 : 0, height: 2)
                         .animation(.easeInOut(duration: 1.1), value: revealed)
                 }
                 .padding(.top, 10)

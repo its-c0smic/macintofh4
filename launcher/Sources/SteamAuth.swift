@@ -1,6 +1,6 @@
+import AppKit
 import Foundation
 import Network
-import AppKit
 
 final class SteamAuth: ObservableObject {
     enum Phase: Equatable {
@@ -15,6 +15,7 @@ final class SteamAuth: ObservableObject {
     @Published var steamID: String = ""
     @Published var playerName: String = ""
     @Published var ownsGame: Bool? = nil
+    @Published var ownership: SteamOwnershipState = .unavailable
     @Published var hint: String = ""
     @Published var apiKey: String = ""
 
@@ -70,10 +71,9 @@ final class SteamAuth: ObservableObject {
         steamID = ""
         playerName = ""
         ownsGame = nil
+        ownership = .unavailable
         hint = ""
     }
-
-    // MARK: - Local callback
 
     private func openBrowser() {
         let realm = "http://127.0.0.1:" + String(port)
@@ -149,8 +149,6 @@ final class SteamAuth: ObservableObject {
         listener = nil
     }
 
-    // MARK: - OpenID verification
-
     private func verify(_ params: [String: String]) {
         guard params["openid.mode"] == "id_res" else {
             DispatchQueue.main.async { self.phase = .failed("Steam did not return a sign-in response.") }
@@ -200,8 +198,6 @@ final class SteamAuth: ObservableObject {
         }.resume()
     }
 
-    // MARK: - Ownership
-
     func refreshOwnership() {
         guard !steamID.isEmpty else { return }
         checkOwnership(steamID: steamID)
@@ -230,29 +226,19 @@ final class SteamAuth: ObservableObject {
             req.httpBody = form.percentEncodedQuery?.data(using: .utf8)
             URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
                 guard let self else { return }
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                var owns: Bool? = nil
+                let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+                var hasGameList = false
+                var hasGame = false
                 if let data,
                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let responseObject = obj["response"] as? [String: Any],
                    let games = responseObject["games"] as? [[String: Any]] {
-                    owns = games.contains { ($0["appid"] as? Int) == 1293830 }
+                    hasGameList = true
+                    hasGame = games.contains { ($0["appid"] as? Int) == 1293830 }
                 }
+                let state = SteamOwnershipState.fromOwnedGames(statusCode: statusCode, error: error, hasGameList: hasGameList, hasGame: hasGame)
                 DispatchQueue.main.async {
-                    self.ownsGame = owns
-                    if owns == false {
-                        self.hint = "This account does not own Forza Horizon 4 (1293830)."
-                    } else if owns == nil {
-                        if status == 401 || status == 403 {
-                            self.hint = "Steam rejected the API key. Create a new one at steamcommunity.com/dev/apikey."
-                        } else if error != nil {
-                            self.hint = "Could not reach Steam. Check the connection and try again."
-                        } else {
-                            self.hint = "Steam returned no game list. The key may belong to another account."
-                        }
-                    } else {
-                        self.hint = ""
-                    }
+                    self.applyOwnershipState(state, apiKeyRejected: statusCode == 401 || statusCode == 403)
                 }
             }.resume()
             return
@@ -260,30 +246,40 @@ final class SteamAuth: ObservableObject {
 
         let url = "https://steamcommunity.com/profiles/" + steamID + "/games?tab=all&xml=1"
         var req = URLRequest(url: URL(string: url)!)
-
         req.timeoutInterval = 20
         URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
             guard let self else { return }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            let text = String(data: data ?? Data(), encoding: .utf8) ?? ""
-            let owns = text.contains("<appID>1293830</appID>")
-            let name = Self.name(from: text)
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let text = String(data: data ?? Data(), encoding: .utf8)
+            let name = Self.name(from: text ?? "")
+            let state = SteamOwnershipState.fromPublicProfile(xml: text, statusCode: statusCode, error: error)
             DispatchQueue.main.async {
-                self.ownsGame = owns
                 if !name.isEmpty { self.playerName = name }
-                if !owns {
-                    if status != 200 || error != nil {
-                        self.hint = "Steam did not return your profile. Check the connection and try again."
-                    } else if text.contains("<privacyState>private</privacyState>") || text.contains("<privacyState>friendsonly</privacyState>") {
-                        self.hint = "Your Steam profile is private. Set game details to public, or paste a Steam Web API key."
-                    } else {
-                        self.hint = "Forza Horizon 4 was not found in your public library. Make your profile game details public, or paste a Steam Web API key."
-                    }
-                } else {
-                    self.hint = ""
-                }
+                self.applyOwnershipState(state, apiKeyRejected: false)
             }
         }.resume()
+    }
+
+    private func applyOwnershipState(_ state: SteamOwnershipState, apiKeyRejected: Bool) {
+        ownership = state
+        switch state {
+        case .owned:
+            ownsGame = true
+            hint = ""
+        case .notListed:
+            ownsGame = false
+            hint = "Forza Horizon 4 was not found in this account's public Steam game list. If your profile is private, paste a Steam Web API key."
+        case .privateProfile:
+            ownsGame = nil
+            hint = "Your Steam game details are private. Steam verifies ownership when the game starts, or paste a Steam Web API key."
+        case .unavailable:
+            ownsGame = nil
+            if apiKeyRejected {
+                hint = "Steam rejected the API key. Create a new one at steamcommunity.com/dev/apikey."
+            } else {
+                hint = "Could not verify ownership right now. Steam verifies ownership when the game starts, or try again later."
+            }
+        }
     }
 
     private static func name(from xml: String) -> String {

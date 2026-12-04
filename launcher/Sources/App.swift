@@ -31,11 +31,19 @@ final class AppModel: ObservableObject {
     let settings = Settings()
 
     private var bag = Set<AnyCancellable>()
+    private var terminationObserver: NSObjectProtocol?
 
     init() {
         if CommandLine.arguments.contains("--detect") { self.detect() }
         auth.log = { [weak self] text in self?.log.log(text) }
         runner.log = { [weak self] text in self?.log.log(text) }
+        terminationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.runner.shutdownForExit()
+        }
         settings.objectWillChange
             .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
             .store(in: &bag)
@@ -66,8 +74,8 @@ final class AppModel: ObservableObject {
         return engineName
     }
 
-    /// The engine that belongs to the selected bottle. A Highball bottle names
-    /// its engine in bottle.json, and that engine may not be the newest one.
+    /// The engine that belongs to the selected bottle. A bottle names its
+    /// engine in bottle.json, and that engine may not be the newest one.
     var activeEngine: WineEngine? {
         if let engine, engine.kind == .bundled { return engine }
         guard let selectedBottle else { return engine }
@@ -82,7 +90,7 @@ final class AppModel: ObservableObject {
     func refresh() {
         engine = Installer.locateEngine()
         guard let engine else {
-            log.log("No Wine engine found (CrossOver or Highball)")
+            log.log("No Wine engine found")
             runDiagnostics()
             return
         }
@@ -319,17 +327,27 @@ enum Tab: String, CaseIterable, Identifiable {
 struct LogoMark: View {
     var size: CGFloat = 30
 
+    /// The app icon, so the sidebar and the Dock carry the same mark.
+    private var icon: NSImage? {
+        NSImage(named: "AppIcon") ?? Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:))
+    }
+
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .fill(Theme.brandGradient)
-            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
-            Text("4")
-                .font(.system(size: size * 0.52, weight: .black, design: .rounded))
-                .italic()
-                .foregroundStyle(Theme.bg)
-                .offset(y: -size * 0.01)
+        Group {
+            if let icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                    .fill(Theme.accent)
+                    .overlay {
+                        Text("4")
+                            .font(.system(size: size * 0.52, weight: .black, design: .rounded))
+                            .italic()
+                            .foregroundStyle(Theme.bg)
+                    }
+            }
         }
         .frame(width: size, height: size)
     }

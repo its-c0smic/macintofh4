@@ -41,7 +41,14 @@ final class GameRunner: ObservableObject {
     private var timer: DispatchSourceTimer?
     private var generation = 0
 
+    // Kept so Steam can be asked to exit on its own terms.
+    private var steamWine: URL?
+    private var steamWindowsPath: String?
+    private var steamEnvironment: [String: String]?
+
     var isBusy: Bool { stage.isBusy }
+
+    // MARK: - Discovery
 
     static func wineBinary(_ engine: WineEngine) -> URL? {
         for rel in ["bin/wine64", "bin/wine", "wine/bin/wine64"] {
@@ -71,6 +78,7 @@ final class GameRunner: ObservableObject {
         return nil
     }
 
+
     static func steamBinary(in bottle: Bottle) -> URL? {
         let candidates = ["drive_c/Program Files (x86)/Steam/steam.exe",
                           "drive_c/Program Files/Steam/steam.exe",
@@ -86,6 +94,8 @@ final class GameRunner: ObservableObject {
         guard let steam = steamBinary(in: bottle) else { return nil }
         return windowsPath(of: steam, in: bottle)
     }
+
+    // MARK: - Launch
 
     func play(bottle: Bottle, engine: WineEngine, env: [String: String], delay: Double) {
         guard !isBusy else {
@@ -112,10 +122,33 @@ final class GameRunner: ObservableObject {
 
         generation += 1
         let token = generation
+
         var runEnv = ProcessInfo.processInfo.environment
         for (key, value) in env { runEnv[key] = value }
         runEnv["WINEPREFIX"] = bottle.url.path
         runEnv["WINEDEBUG"] = "-all"
+
+        // A managed engine keeps the D3DMetal framework outside the Wine tree
+        // and passes it when it launches. Match that so Play works without
+        // opening the wrapper first.
+        if engine.kind == .managed || engine.kind == .bundled {
+            if let external = engine.d3dMetalFramework {
+                let paths = [external.path, engine.frameworks?.path].compactMap { $0 }
+                runEnv["DYLD_FALLBACK_FRAMEWORK_PATH"] = paths.joined(separator: ":")
+                runEnv["DYLD_FALLBACK_LIBRARY_PATH"] = paths.joined(separator: ":")
+            }
+            if let frameworks = engine.frameworks {
+                runEnv["GST_PLUGIN_PATH"] = frameworks.appendingPathComponent("GStreamer.framework/Versions/1.0/lib/gstreamer-1.0").path
+                runEnv["D3DM_MTL4"] = "0"
+            }
+            if let data = try? Data(contentsOf: bottle.url.appendingPathComponent("bottle.json")),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let bottleEnv = json["environment"] as? [String: String] {
+                for (key, value) in bottleEnv where key != "DYLD_INSERT_LIBRARIES" {
+                    runEnv[key] = value
+                }
+            }
+        }
 
         if let steamURL = Self.steamBinary(in: bottle),
            let steamPath = Self.steamWindowsPath(bottle) {
@@ -123,7 +156,9 @@ final class GameRunner: ObservableObject {
             log?("starting Steam from " + steamURL.path)
             let process = Process()
             process.executableURL = wine
-            process.arguments = [steamPath, "-silent"]
+            // Show Steam's window so a first-time sign-in can actually happen;
+            // -silent used to hide it and leave Play spinning with no session.
+            process.arguments = [steamPath]
             process.currentDirectoryURL = steamURL.deletingLastPathComponent()
             process.environment = runEnv
             process.standardOutput = FileHandle.nullDevice
@@ -131,6 +166,9 @@ final class GameRunner: ObservableObject {
             do {
                 try process.run()
                 steam = process
+                steamWine = wine
+                steamWindowsPath = steamPath
+                steamEnvironment = runEnv
             } catch {
                 log?("Steam did not start: " + error.localizedDescription)
             }
@@ -187,7 +225,9 @@ final class GameRunner: ObservableObject {
             guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
             let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             DispatchQueue.main.async {
-                for line in lines where !line.isEmpty { self?.log?("game: " + line) }
+                for line in lines where !line.isEmpty {
+                    self?.log?("game: " + line)
+                }
             }
         }
 
@@ -199,8 +239,7 @@ final class GameRunner: ObservableObject {
                 self.stage = .stopped
                 self.startedAt = nil
                 self.game = nil
-                self.steam?.terminate()
-                self.steam = nil
+                self.requestSteamShutdown()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                     guard let self, case .stopped = self.stage else { return }
                     self.stage = .idle
@@ -225,15 +264,74 @@ final class GameRunner: ObservableObject {
         timer?.cancel()
         timer = nil
         game?.terminate()
-        steam?.terminate()
+        requestSteamShutdown()
         game = nil
-        steam = nil
         startedAt = nil
         stage = .stopped
         log?("stopped")
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, case .stopped = self.stage else { return }
             self.stage = .idle
+        }
+    }
+
+    /// Called when the application closes. Steam is asked to exit so it can
+    /// write its login state; the game process is stopped directly.
+    func shutdownForExit() {
+        generation += 1
+        timer?.cancel()
+        timer = nil
+        game?.terminate()
+        game = nil
+        requestSteamShutdown()
+    }
+
+    /// Steam saves its session when it is told to quit. Killing the process
+    /// costs the user their stored sign-in, so ask it to close first and only
+    /// force it if it does not.
+    private func requestSteamShutdown() {
+        guard let steam, steam.isRunning else {
+            self.steam = nil
+            return
+        }
+        guard let wine = steamWine,
+              let path = steamWindowsPath,
+              let environment = steamEnvironment else {
+            steam.terminate()
+            self.steam = nil
+            return
+        }
+
+        log?("asking Steam to shut down")
+        let helper = Process()
+        helper.executableURL = wine
+        helper.arguments = [path, "-shutdown"]
+        helper.environment = environment
+        helper.standardOutput = FileHandle.nullDevice
+        helper.standardError = FileHandle.nullDevice
+        do {
+            try helper.run()
+        } catch {
+            log?("Steam shutdown command failed: " + error.localizedDescription)
+            steam.terminate()
+            self.steam = nil
+            return
+        }
+
+        let deadline = Date().addingTimeInterval(8)
+        let running = steam
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            while Date() < deadline {
+                if !running.isRunning {
+                    DispatchQueue.main.async { self?.steam = nil }
+                    return
+                }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+            guard running.isRunning else { return }
+            self?.log?("Steam did not close in time; stopping it")
+            running.terminate()
+            DispatchQueue.main.async { self?.steam = nil }
         }
     }
 }

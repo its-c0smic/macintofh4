@@ -5,8 +5,8 @@
   <key>CFBundleName</key><string>MacintoFH4</string>
   <key>CFBundleDisplayName</key><string>MacintoFH4</string>
   <key>CFBundleIdentifier</key><string>com.macintofh4.launcher</string>
-  <key>CFBundleVersion</key><string>2.1.0</string>
-  <key>CFBundleShortVersionString</key><string>2.1.0</string>
+  <key>CFBundleVersion</key><string>2.1.1</string>
+  <key>CFBundleShortVersionString</key><string>2.1.1</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>MacintoFH4</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
